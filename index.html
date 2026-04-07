@@ -1,0 +1,456 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+<title>撮影タイマー</title>
+<style>
+  * { margin: 0; padding: 0; box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+
+  :root {
+    --green: #00ff88;
+    --bg: #0a0a0f;
+    --card: #111118;
+    --border: #222;
+    --text-dim: #888;
+  }
+
+  body {
+    background: var(--bg);
+    color: #fff;
+    font-family: -apple-system, 'Helvetica Neue', sans-serif;
+    min-height: 100dvh;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    overflow-x: hidden;
+  }
+
+  /* ── 全体進捗バー ── */
+  #total-bar {
+    position: fixed; top: 0; left: 0;
+    height: 3px; background: var(--green);
+    transition: width 1s linear; z-index: 100;
+  }
+
+  /* ── タブ ── */
+  #tabs {
+    display: flex; width: 100%; border-bottom: 1px solid var(--border);
+    position: sticky; top: 0; background: var(--bg); z-index: 50;
+  }
+  .tab {
+    flex: 1; padding: 14px; text-align: center; font-size: 14px;
+    color: var(--text-dim); cursor: pointer; border-bottom: 2px solid transparent;
+    transition: all 0.2s;
+  }
+  .tab.active { color: var(--green); border-bottom-color: var(--green); }
+
+  /* ── タイマー画面 ── */
+  #view-timer {
+    display: flex; flex-direction: column; align-items: center;
+    width: 100%; max-width: 480px; padding: 20px 16px; gap: 20px;
+  }
+
+  /* セクションピル */
+  #pill-list {
+    display: flex; flex-wrap: wrap; gap: 6px; justify-content: center;
+  }
+  .pill {
+    padding: 5px 14px; border-radius: 20px; font-size: 12px;
+    border: 1px solid var(--border); color: var(--text-dim); transition: all 0.3s;
+  }
+  .pill.active { background: var(--green); color: #000; border-color: var(--green); font-weight: 700; }
+  .pill.done   { background: #0d2a1a; color: var(--green); border-color: #1a4a2a; }
+
+  /* セクション名 */
+  #sec-label { font-size: 11px; letter-spacing: 3px; color: var(--text-dim); }
+  #sec-name  { font-size: 28px; font-weight: 700; text-align: center; }
+
+  /* 円タイマー */
+  #ring-wrap {
+    position: relative; width: 180px; height: 180px;
+  }
+  #ring-svg { transform: rotate(-90deg); }
+  #ring-track { fill: none; stroke: #1a1a2a; stroke-width: 10; }
+  #ring-arc   { fill: none; stroke: var(--green); stroke-width: 10; stroke-linecap: round; transition: stroke-dashoffset 1s linear, stroke 0.3s; }
+  #ring-text  {
+    position: absolute; top: 50%; left: 50%;
+    transform: translate(-50%,-50%); text-align: center;
+  }
+  #countdown  { font-size: 48px; font-weight: 800; font-variant-numeric: tabular-nums; line-height: 1; }
+  #next-info  { font-size: 11px; color: var(--text-dim); margin-top: 4px; }
+
+  /* ヒント */
+  #hint-box {
+    background: var(--card); border: 1px solid var(--border); border-radius: 12px;
+    padding: 14px 18px; font-size: 13px; line-height: 1.7; color: #aaa;
+    width: 100%; white-space: pre-wrap;
+  }
+
+  /* コントロール */
+  #controls { display: flex; gap: 12px; align-items: center; }
+  .btn {
+    border: none; border-radius: 50px; cursor: pointer; font-weight: 700;
+    transition: all 0.15s; touch-action: manipulation;
+  }
+  #btn-main  { background: var(--green); color: #000; font-size: 17px; padding: 15px 44px; }
+  #btn-main:active { transform: scale(0.95); }
+  #btn-next  { background: var(--card); color: var(--text-dim); font-size: 13px; padding: 13px 22px; border: 1px solid var(--border); }
+  #btn-reset { background: transparent; color: #444; font-size: 13px; padding: 13px 18px; border: 1px solid #1a1a1a; }
+  #btn-next:active, #btn-reset:active { opacity: 0.6; }
+
+  /* 完了 */
+  #finish-box { display: none; flex-direction: column; align-items: center; gap: 16px; padding: 60px 20px; }
+  #finish-box h2 { font-size: 40px; color: var(--green); }
+  #finish-box p  { color: var(--text-dim); font-size: 16px; }
+
+  /* ── 編集画面 ── */
+  #view-edit {
+    display: none; width: 100%; max-width: 480px; padding: 16px;
+  }
+
+  .edit-header {
+    display: flex; justify-content: space-between; align-items: center;
+    margin-bottom: 16px;
+  }
+  .edit-header h3 { font-size: 16px; font-weight: 700; }
+  #btn-add-sec {
+    background: var(--card); color: var(--green);
+    border: 1px solid var(--green); border-radius: 8px;
+    font-size: 13px; padding: 8px 14px; cursor: pointer;
+  }
+
+  .sec-edit-card {
+    background: var(--card); border: 1px solid var(--border);
+    border-radius: 12px; padding: 14px; margin-bottom: 10px;
+  }
+  .sec-edit-row { display: flex; gap: 8px; align-items: center; margin-bottom: 8px; }
+  .sec-edit-row:last-child { margin-bottom: 0; }
+
+  .inp {
+    background: #0d0d15; border: 1px solid var(--border); border-radius: 8px;
+    color: #fff; font-size: 14px; padding: 9px 12px;
+    -webkit-appearance: none;
+  }
+  .inp:focus { outline: none; border-color: var(--green); }
+  .inp-name { flex: 1; }
+  .inp-sec  { width: 64px; text-align: center; }
+  .inp-hint { width: 100%; resize: vertical; min-height: 56px; font-size: 13px; line-height: 1.6; }
+
+  .sec-time-label { font-size: 12px; color: var(--text-dim); white-space: nowrap; }
+
+  .btn-del {
+    background: transparent; border: 1px solid #331111; border-radius: 8px;
+    color: #ff4444; font-size: 16px; padding: 6px 10px; cursor: pointer; line-height: 1;
+  }
+
+  #btn-apply {
+    width: 100%; background: var(--green); color: #000; border: none;
+    border-radius: 12px; font-size: 16px; font-weight: 700;
+    padding: 15px; margin-top: 8px; cursor: pointer;
+  }
+  #btn-apply:active { opacity: 0.8; }
+
+  .drag-handle {
+    color: #444; font-size: 20px; cursor: grab; padding: 0 4px;
+    touch-action: none;
+  }
+
+  /* カラー警告 */
+  .warn  { color: #ffaa00; }
+  .danger{ color: #ff4444; }
+
+  @keyframes flash {
+    0%,100%{ opacity:1 } 50%{ opacity:0.1 }
+  }
+  .flash-anim { animation: flash 0.45s ease 3; }
+</style>
+</head>
+<body>
+
+<div id="total-bar" style="width:0%"></div>
+
+<!-- タブ -->
+<div id="tabs">
+  <div class="tab active" onclick="switchTab('timer')">▶ タイマー</div>
+  <div class="tab"        onclick="switchTab('edit')">⚙ セクション編集</div>
+</div>
+
+<!-- ── タイマー画面 ── -->
+<div id="view-timer">
+  <div id="pill-list"></div>
+
+  <div id="sec-label">SECTION</div>
+  <div id="sec-name">—</div>
+
+  <div id="ring-wrap">
+    <svg id="ring-svg" width="180" height="180" viewBox="0 0 180 180">
+      <circle id="ring-track" cx="90" cy="90" r="78"/>
+      <circle id="ring-arc"   cx="90" cy="90" r="78"/>
+    </svg>
+    <div id="ring-text">
+      <div id="countdown">—</div>
+      <div id="next-info">—</div>
+    </div>
+  </div>
+
+  <div id="hint-box">スタートを押すと開始します</div>
+
+  <div id="controls">
+    <button class="btn" id="btn-reset" onclick="resetAll()">リセット</button>
+    <button class="btn" id="btn-main"  onclick="toggleStart()">▶ スタート</button>
+    <button class="btn" id="btn-next"  onclick="skipNext()">次へ →</button>
+  </div>
+
+  <div id="finish-box">
+    <h2>完了！</h2>
+    <p>撮影お疲れ様でした 🎬</p>
+    <button class="btn" style="background:var(--green);color:#000;font-size:17px;padding:15px 44px" onclick="resetAll()">もう一度</button>
+  </div>
+</div>
+
+<!-- ── 編集画面 ── -->
+<div id="view-edit">
+  <div class="edit-header">
+    <h3>セクションを編集</h3>
+    <button id="btn-add-sec" onclick="addSection()">＋ 追加</button>
+  </div>
+  <div id="edit-list"></div>
+  <button id="btn-apply" onclick="applyEdit()">✓ 適用してタイマーに戻る</button>
+</div>
+
+<script>
+// ── デフォルトデータ ──────────────────────────────────────────
+const DEFAULT_SECTIONS = [
+  { name: 'オープニング',     duration: 30,  hint: '「皆さんこんにちは、アシストチャンネルです。足指、ちゃんと使えていますか？」\n→ 3つのエクササイズの予告' },
+  { name: '①内側アーチ刺激', duration: 70,  hint: '「足の指を使わずに足裏をぐっと持ち上げて」\n→ 5秒キープ×10回 / 足指を曲げないがポイント' },
+  { name: '②根元タオルギャザー', duration: 80, hint: '「足の指の根元をタオルにべたっと一面に」\n→ 5秒キープ×片足5回 / 付け根を意識' },
+  { name: '③付け根から曲げる', duration: 70, hint: '「中足骨関節から手でぐっと曲げる」\n→ 握りこぶし形を目指す / 片足10回' },
+  { name: 'エンディング',     duration: 20,  hint: '①内側アーチ ②タオルギャザー ③付け根ストレッチ\n→「今日も足元から健康に。またお会いしましょう」' },
+]
+
+const STORAGE_KEY = 'filming-timer-sections'
+function loadSections() {
+  try {
+    const saved = localStorage.getItem(STORAGE_KEY)
+    return saved ? JSON.parse(saved) : DEFAULT_SECTIONS
+  } catch { return DEFAULT_SECTIONS }
+}
+function saveSections() {
+  try { localStorage.setItem(STORAGE_KEY, JSON.stringify(SECTIONS)) } catch {}
+}
+
+let SECTIONS = loadSections()
+
+// ── 状態 ──────────────────────────────────────────────────────
+let currentIdx = 0
+let remaining  = 0
+let running    = false
+let timerID    = null
+const C = 2 * Math.PI * 78  // 周長 (r=78)
+
+// ── DOM参照 ──────────────────────────────────────────────────
+const ring     = document.getElementById('ring-arc')
+const cntEl    = document.getElementById('countdown')
+const nextEl   = document.getElementById('next-info')
+const nameEl   = document.getElementById('sec-name')
+const hintEl   = document.getElementById('hint-box')
+const btnMain  = document.getElementById('btn-main')
+const totalBar = document.getElementById('total-bar')
+const pillList = document.getElementById('pill-list')
+const timerWrap= document.getElementById('view-timer')
+const finishBox= document.getElementById('finish-box')
+
+ring.style.strokeDasharray = C
+
+// ── タブ切替 ─────────────────────────────────────────────────
+function switchTab(tab) {
+  document.querySelectorAll('.tab').forEach((el, i) => {
+    el.classList.toggle('active', (tab === 'timer') === (i === 0))
+  })
+  document.getElementById('view-timer').style.display = tab === 'timer' ? 'flex' : 'none'
+  document.getElementById('view-edit').style.display  = tab === 'edit'  ? 'block': 'none'
+  if (tab === 'edit') renderEditList()
+}
+
+// ── ユーティリティ ────────────────────────────────────────────
+function fmt(sec) {
+  const m = Math.floor(sec / 60), s = sec % 60
+  return m > 0 ? `${m}:${String(s).padStart(2,'0')}` : String(s)
+}
+function totalSec() { return SECTIONS.reduce((a, s) => a + s.duration, 0) }
+function elapsed() {
+  let e = 0
+  for (let i = 0; i < currentIdx; i++) e += SECTIONS[i].duration
+  return e + (SECTIONS[currentIdx]?.duration ?? 0) - remaining
+}
+function updateBar() {
+  totalBar.style.width = `${(elapsed() / totalSec()) * 100}%`
+}
+
+// ── レンダリング ──────────────────────────────────────────────
+function renderPills() {
+  pillList.innerHTML = ''
+  SECTIONS.forEach((s, i) => {
+    const d = document.createElement('div')
+    d.className = 'pill' + (i === currentIdx ? ' active' : i < currentIdx ? ' done' : '')
+    d.textContent = s.name.length > 6 ? s.name.slice(0,6) + '…' : s.name
+    pillList.appendChild(d)
+  })
+}
+
+function renderSection() {
+  const s = SECTIONS[currentIdx]
+  nameEl.textContent = s.name
+  hintEl.textContent = s.hint || '—'
+  remaining = s.duration
+  updateCountdown()
+  renderPills()
+  updateBar()
+  const next = SECTIONS[currentIdx + 1]
+  nextEl.textContent = next ? `次: ${next.name}` : 'ラスト'
+}
+
+function updateCountdown() {
+  cntEl.textContent = fmt(remaining)
+  const s = SECTIONS[currentIdx]
+  const ratio = remaining / s.duration
+  ring.style.strokeDashoffset = C * (1 - ratio)
+  ring.style.stroke = ratio > 0.33 ? '#00ff88' : ratio > 0.15 ? '#ffaa00' : '#ff4444'
+  cntEl.className = remaining <= 5 ? 'danger' : remaining <= 15 ? 'warn' : ''
+}
+
+// ── タイマー操作 ──────────────────────────────────────────────
+function tick() {
+  remaining--
+  updateCountdown()
+  updateBar()
+
+  if (remaining <= 0) {
+    if (currentIdx < SECTIONS.length - 1) {
+      currentIdx++
+      renderSection()
+      cntEl.classList.add('flash-anim')
+      setTimeout(() => cntEl.classList.remove('flash-anim'), 1400)
+    } else {
+      clearInterval(timerID); running = false
+      // 完了
+      document.querySelectorAll('#controls, #sec-label, #sec-name, #pill-list, #hint-box, #ring-wrap')
+        .forEach(el => el.style.display = 'none')
+      finishBox.style.display = 'flex'
+      totalBar.style.width = '100%'
+    }
+  }
+}
+
+function toggleStart() {
+  if (!running) {
+    running = true
+    btnMain.textContent = '⏸ 一時停止'
+    timerID = setInterval(tick, 1000)
+  } else {
+    running = false
+    clearInterval(timerID)
+    btnMain.textContent = '▶ 再開'
+  }
+}
+
+function skipNext() {
+  clearInterval(timerID)
+  if (currentIdx < SECTIONS.length - 1) {
+    currentIdx++
+    renderSection()
+    if (running) timerID = setInterval(tick, 1000)
+  }
+}
+
+function resetAll() {
+  clearInterval(timerID)
+  running = false; currentIdx = 0
+  // 表示復元
+  ;['#controls','#sec-label','#sec-name','#pill-list','#hint-box','#ring-wrap'].forEach(sel => {
+    document.querySelector(sel).style.display = ''
+  })
+  finishBox.style.display = 'none'
+  btnMain.textContent = '▶ スタート'
+  totalBar.style.width = '0%'
+  renderSection()
+  hintEl.textContent = 'スタートを押すと開始します'
+  switchTab('timer')
+}
+
+// ── 編集画面 ──────────────────────────────────────────────────
+function renderEditList() {
+  const list = document.getElementById('edit-list')
+  list.innerHTML = ''
+  SECTIONS.forEach((s, i) => {
+    const card = document.createElement('div')
+    card.className = 'sec-edit-card'
+    card.dataset.idx = i
+
+    const m = Math.floor(s.duration / 60)
+    const sec = s.duration % 60
+
+    card.innerHTML = `
+      <div class="sec-edit-row">
+        <span class="drag-handle">⠿</span>
+        <input class="inp inp-name" type="text" placeholder="セクション名" value="${escHtml(s.name)}">
+        <input class="inp inp-sec" type="number" min="0" max="59" placeholder="分" value="${m}" title="分">
+        <span class="sec-time-label">分</span>
+        <input class="inp inp-sec" type="number" min="0" max="59" placeholder="秒" value="${sec}" title="秒">
+        <span class="sec-time-label">秒</span>
+        <button class="btn-del" onclick="deleteSection(${i})">×</button>
+      </div>
+      <div class="sec-edit-row">
+        <textarea class="inp inp-hint" placeholder="スクリプトメモ（任意）">${escHtml(s.hint || '')}</textarea>
+      </div>
+    `
+    list.appendChild(card)
+  })
+}
+
+function escHtml(s) {
+  return s.replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;')
+}
+
+function addSection() {
+  SECTIONS.push({ name: '新しいセクション', duration: 60, hint: '' })
+  renderEditList()
+  // 追加した行へスクロール
+  document.getElementById('edit-list').lastElementChild?.scrollIntoView({ behavior: 'smooth' })
+}
+
+function deleteSection(i) {
+  if (SECTIONS.length <= 1) { alert('最低1セクション必要です'); return }
+  if (!confirm(`「${SECTIONS[i].name}」を削除しますか？`)) return
+  SECTIONS.splice(i, 1)
+  renderEditList()
+}
+
+function applyEdit() {
+  const cards = document.querySelectorAll('.sec-edit-card')
+  const newSections = []
+  let valid = true
+
+  cards.forEach(card => {
+    const [nameInp, mInp, sInp] = card.querySelectorAll('input')
+    const hint = card.querySelector('textarea').value.trim()
+    const name = nameInp.value.trim() || '無題'
+    const minutes = parseInt(mInp.value) || 0
+    const seconds = parseInt(sInp.value) || 0
+    const duration = minutes * 60 + seconds
+    if (duration <= 0) { alert(`「${name}」の時間を1秒以上に設定してください`); valid = false; return }
+    newSections.push({ name, duration, hint })
+  })
+
+  if (!valid) return
+  SECTIONS = newSections
+  saveSections()
+  resetAll()
+}
+
+// ── 初期化 ────────────────────────────────────────────────────
+renderSection()
+</script>
+</body>
+</html>
